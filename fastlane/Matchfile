@@ -1,0 +1,8 @@
+# Code signing via fastlane match, stored in a private git repository.
+# MATCH_GIT_URL, MATCH_PASSWORD and MATCH_GIT_BASIC_AUTHORIZATION are read from the environment.
+
+git_url(ENV['MATCH_GIT_URL']) if ENV['MATCH_GIT_URL']
+storage_mode('git')
+type('appstore')
+readonly(true)
+app_identifier([ENV.fetch('IOS_BUNDLE_ID', 'com.robberthofman.pdfsigner')])

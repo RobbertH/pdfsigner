@@ -1,0 +1,95 @@
+name: Android
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Google Play track to publish to
+        type: choice
+        default: none
+        options: [none, internal, beta, production]
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+  # Unique, monotonically increasing versionCode for every build.
+  BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  android:
+    name: Build ${{ inputs.track != '' && inputs.track != 'none' && format('and publish to {0}', inputs.track) || (startsWith(github.ref, 'refs/tags/') && 'and publish to internal' || '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate the native Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Decode release keystore
+        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/release.keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+
+      - name: Resolve Play track
+        id: track
+        run: |
+          if [ -n "${{ inputs.track }}" ] && [ "${{ inputs.track }}" != "none" ]; then
+            echo "track=${{ inputs.track }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "track=internal" >> "$GITHUB_OUTPUT"
+          else
+            echo "track=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed App Bundle
+        if: steps.track.outputs.track == ''
+        run: bundle exec fastlane android build
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Build and publish to Google Play
+        if: steps.track.outputs.track != ''
+        run: bundle exec fastlane android deploy track:${{ steps.track.outputs.track }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PLAY_STORE_JSON_KEY: ${{ secrets.PLAY_STORE_JSON_KEY }}
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f android/release.keystore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PDFSigner-android-${{ github.run_number }}
+          path: build/PDFSigner.aab
+          if-no-files-found: error
