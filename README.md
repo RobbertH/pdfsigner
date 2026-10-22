@@ -1,4 +1,4 @@
-# PDF Signer
+# Paraf
 
 A small, fast PDF reader for iOS and Android that lets you **draw**, **highlight**
 and, most importantly, **sign** PDFs. Signatures are drawn once, saved, and can

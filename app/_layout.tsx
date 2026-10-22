@@ -20,7 +20,7 @@ export default function RootLayout() {
               contentStyle: { backgroundColor: colors.background },
             }}
           >
-            <Stack.Screen name="index" options={{ title: 'PDF Signer' }} />
+            <Stack.Screen name="index" options={{ title: 'Paraf' }} />
             <Stack.Screen name="viewer/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="signatures/index" options={{ title: 'Signatures' }} />
             <Stack.Screen name="signatures/new" options={{ title: 'New signature', presentation: 'fullScreenModal' }} />

@@ -3,10 +3,10 @@ import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View }
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Linking from 'expo-linking';
-import { useIncomingShare } from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import type { DocumentMeta } from '@/types';
 import { deleteDocument, importPdf, loadLibrary, updateDocument } from '@/storage/documents';
+import { useIncomingPdfShare } from '@/hooks/useIncomingPdfShare';
 import { PromptModal } from '@/components/PromptModal';
 import { colors } from '@/theme';
 
@@ -59,17 +59,8 @@ export default function LibraryScreen() {
     }
   }, [incomingUrl, importAndOpen]);
 
-  // PDFs shared to the app via the Android share sheet.
-  const { resolvedSharedPayloads, clearSharedPayloads } = useIncomingShare();
-  useEffect(() => {
-    const payload = resolvedSharedPayloads.find(
-      (p) => p.contentUri && (p.contentMimeType === 'application/pdf' || p.contentUri.toLowerCase().endsWith('.pdf')),
-    );
-    if (payload?.contentUri) {
-      clearSharedPayloads();
-      void importAndOpen(payload.contentUri, payload.originalName ?? undefined);
-    }
-  }, [resolvedSharedPayloads, clearSharedPayloads, importAndOpen]);
+  // PDFs shared to the app via the Android share sheet (no-op on iOS).
+  useIncomingPdfShare(importAndOpen);
 
   const pickDocument = async () => {
     const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });

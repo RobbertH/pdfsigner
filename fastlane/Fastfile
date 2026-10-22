@@ -1,4 +1,4 @@
-# fastlane lanes for PDF Signer.
+# fastlane lanes for Paraf.
 #
 # The native projects are generated with `npx expo prebuild` (they are not
 # committed), so every lane expects `ios/` or `android/` to exist already.
@@ -32,7 +32,7 @@ platform :ios do
 
   desc 'Fetch signing certificates and profiles with match and build a signed App Store IPA'
   lane :build do
-    bundle_id = ENV.fetch('IOS_BUNDLE_ID', 'com.robberthofman.pdfsigner')
+    bundle_id = ENV.fetch('IOS_BUNDLE_ID', 'com.faberfuturi.paraf')
     api_key = asc_api_key
     match(type: 'appstore', readonly: true, api_key: api_key, app_identifier: [bundle_id])
 

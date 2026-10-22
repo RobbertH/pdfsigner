@@ -1,8 +1,8 @@
 # Identifiers come from the environment so nothing account-specific is committed.
 # See docs/RELEASING.md for the full list of variables / GitHub secrets.
 
-app_identifier(ENV.fetch('IOS_BUNDLE_ID', 'com.robberthofman.pdfsigner'))
-package_name(ENV.fetch('ANDROID_PACKAGE', 'com.robberthofman.pdfsigner'))
+app_identifier(ENV.fetch('IOS_BUNDLE_ID', 'com.faberfuturi.paraf'))
+package_name(ENV.fetch('ANDROID_PACKAGE', 'com.faberfuturi.paraf'))
 
 apple_id(ENV['APPLE_ID']) if ENV['APPLE_ID']
 team_id(ENV['APPLE_TEAM_ID']) if ENV['APPLE_TEAM_ID']

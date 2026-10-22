@@ -5,4 +5,4 @@ git_url(ENV['MATCH_GIT_URL']) if ENV['MATCH_GIT_URL']
 storage_mode('git')
 type('appstore')
 readonly(true)
-app_identifier([ENV.fetch('IOS_BUNDLE_ID', 'com.robberthofman.pdfsigner')])
+app_identifier([ENV.fetch('IOS_BUNDLE_ID', 'com.faberfuturi.paraf')])

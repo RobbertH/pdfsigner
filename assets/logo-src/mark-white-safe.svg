@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <g transform="translate(512 512) scale(0.64) translate(-512 -512)">
+  <g transform="translate(0 -22)">
+    <!-- bowl of the P, starting at the top of the stem -->
+    <path d="M 420 266
+             C 426 234, 462 220, 504 216
+             C 652 200, 790 270, 772 402
+             C 754 532, 592 584, 424 558"
+          fill="none" stroke="#ffffff" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- stem flowing down into a paraph loop, then a long sweep with a flick -->
+    <path d="M 420 266
+             C 392 404, 372 566, 352 704
+             C 348 740, 346 780, 342 806
+             C 342 846, 310 878, 270 878
+             C 230 878, 198 846, 198 806
+             C 198 766, 230 734, 270 734
+             C 330 734, 400 745, 470 752
+             C 640 768, 760 790, 842 748"
+          fill="none" stroke="#ffffff" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  </g>
+</svg>

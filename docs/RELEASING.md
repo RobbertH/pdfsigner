@@ -24,7 +24,7 @@ The built `.ipa` / `.aab` are attached to the workflow run as artifacts.
 
 ### Apple
 
-1. Create the app in App Store Connect with bundle id `com.robberthofman.pdfsigner`
+1. Create the app in App Store Connect with bundle id `com.faberfuturi.paraf`
    (change `ios.bundleIdentifier` in `app.config.ts` and `IOS_BUNDLE_ID` if you use another one).
 2. Create an [App Store Connect API key](https://appstoreconnect.apple.com/access/integrations/api)
    with the *App Manager* role. Download the `.p8` once.
@@ -38,7 +38,7 @@ The built `.ipa` / `.aab` are attached to the workflow run as artifacts.
 
 ### Google
 
-1. Create the app in the Play Console with package `com.robberthofman.pdfsigner`.
+1. Create the app in the Play Console with package `com.faberfuturi.paraf`.
    The very first `.aab` has to be uploaded by hand through the console before
    the API is allowed to upload; build it with the *Android* workflow (track `none`)
    and download the artifact.
