@@ -1,214 +1,204 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, PixelRatio, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Svg, { Path } from 'react-native-svg';
-import type { Annotation, InkTool, PageInfo, Point, Rect, SavedSignature } from '@/types';
-import { strokeToSvgPath, thinPoints } from '@/geometry/strokes';
-import { MAX_RENDER_WIDTH, type PdfRenderSession } from '@/pdf/renderer';
-import { SignatureSticker } from './SignatureSticker';
-
-export type Tool = 'hand' | 'pen' | 'highlighter' | 'eraser';
-
-export type InkStyle = { color: string; width: number; opacity: number };
+import type { InkAnnotation, PageInfo } from '@/types';
+import { inkBounds } from '@/geometry/ink';
+import { strokeToSvgPath } from '@/geometry/strokes';
+import { overlayFactor, oversized } from '@/geometry/viewport';
+import type { PageImage, PageImageSource } from '@/pdf/pageImages';
+import { RenderCancelled } from '@/pdf/renderQueue';
 
 type Props = {
   pageIndex: number;
   page: PageInfo;
-  displayWidth: number;
-  session: PdfRenderSession;
-  annotations: Annotation[];
-  signatures: Record<string, SavedSignature>;
-  tool: Tool;
-  inkStyle: InkStyle;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
-  onStroke: (pageIndex: number, tool: InkTool, style: InkStyle, points: Point[]) => void;
-  onErase: (pageIndex: number, point: Point) => void;
-  onSignatureChange: (id: string, rect: Rect, commit: boolean) => void;
-  onSignatureDelete: (id: string) => void;
+  /** Position and size on the canvas, in content units (dp at zoom 1). */
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  source: PageImageSource;
+  /** Bitmap width that is sharp at zoom 1. Loaded first. */
+  baseWidth: number;
+  /** Bitmap width that is sharp at the zoom the viewer came to rest at. */
+  targetWidth: number;
+  /** Pages on screen render before pages kept ready off screen. */
+  priority: number;
+  ink: readonly InkAnnotation[];
+  /** Zoom the ink overlay should be sharp at. */
+  inkDetail: number;
 };
 
-/** Rounds a pixel width up to a bucket so small zoom changes reuse a render. */
-function bucketWidth(pixels: number): number {
-  const bucket = 512;
-  return Math.min(MAX_RENDER_WIDTH, Math.ceil(pixels / bucket) * bucket);
-}
+/** Upper bound for the bitmap behind a page's ink overlay (32 MB). */
+const INK_MAX_PIXELS = 8_000_000;
 
-function PdfPageViewInner({
-  pageIndex,
-  page,
-  displayWidth,
-  session,
-  annotations,
-  signatures,
-  tool,
-  inkStyle,
-  selectedId,
-  onSelect,
-  onStroke,
-  onErase,
-  onSignatureChange,
-  onSignatureDelete,
-}: Props) {
-  const scale = displayWidth / page.width;
-  const displayHeight = page.height * scale;
-  const targetWidth = bucketWidth(displayWidth * PixelRatio.get());
+/**
+ * Loads the page bitmap and swaps in sharper (or smaller) ones without ever
+ * showing a blank page: a new bitmap is stacked on top of the current one and
+ * the old one is removed only after the new one is on screen.
+ */
+function usePageBitmaps(
+  source: PageImageSource,
+  pageIndex: number,
+  baseWidth: number,
+  targetWidth: number,
+  priority: number,
+) {
+  const [shown, setShown] = useState<PageImage | null>(null);
+  const [incoming, setIncoming] = useState<PageImage | null>(null);
+  const shownUri = useRef<string | null>(null);
+  shownUri.current = shown?.uri ?? null;
 
-  const [imageUri, setImageUri] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Point[] | null>(null);
-  const draftRef = useRef<Point[]>([]);
-
-  // Everything the gestures need, readable without recreating the handlers.
-  const latest = useRef({ scale, tool, inkStyle, onStroke, onErase, onSelect, pageIndex });
-  latest.current = { scale, tool, inkStyle, onStroke, onErase, onSelect, pageIndex };
+  // The first bitmap is the cheap one, so a page is never blank for long.
+  const wanted = shown ? targetWidth : baseWidth;
 
   useEffect(() => {
-    let cancelled = false;
-    session
-      .pageImage(pageIndex, targetWidth)
-      .then((image) => {
-        if (!cancelled) setImageUri(image.uri);
-      })
-      .catch((error) => console.warn(`Failed to render page ${pageIndex}`, error));
+    let active = true;
+    const request = source.requestPageImage(pageIndex, wanted, priority);
+    request.promise.then(
+      (image) => {
+        if (!active) return;
+        setIncoming((current) => {
+          if (image.uri === shownUri.current) return null;
+          return current?.uri === image.uri ? current : image;
+        });
+      },
+      (error) => {
+        if (active && !(error instanceof RenderCancelled)) console.warn(`Failed to render page ${pageIndex}`, error);
+      },
+    );
     return () => {
-      cancelled = true;
+      active = false;
+      request.cancel();
     };
-  }, [session, pageIndex, targetWidth]);
+  }, [source, pageIndex, wanted, priority]);
 
-  const drawGesture = useMemo(() => {
-    const toPagePoint = (x: number, y: number): Point => ({
-      x: x / latest.current.scale,
-      y: y / latest.current.scale,
-    });
-
-    return Gesture.Pan()
-      .runOnJS(true)
-      .minDistance(0)
-      .maxPointers(1)
-      .onBegin((event) => {
-        const { tool: activeTool } = latest.current;
-        latest.current.onSelect(null);
-        const point = toPagePoint(event.x, event.y);
-        if (activeTool === 'eraser') {
-          latest.current.onErase(latest.current.pageIndex, point);
-          return;
-        }
-        draftRef.current = [point];
-        setDraft(draftRef.current);
-      })
-      .onUpdate((event) => {
-        const point = toPagePoint(event.x, event.y);
-        if (latest.current.tool === 'eraser') {
-          latest.current.onErase(latest.current.pageIndex, point);
-          return;
-        }
-        draftRef.current = [...draftRef.current, point];
-        setDraft(draftRef.current);
-      })
-      .onFinalize((_event, success) => {
-        const { tool: activeTool, inkStyle: style, onStroke: commit, pageIndex: index } = latest.current;
-        const points = draftRef.current;
-        draftRef.current = [];
-        setDraft(null);
-        if (activeTool === 'eraser' || points.length === 0) return;
-        // A cancelled gesture (e.g. a second finger started a pinch) drops the stroke.
-        if (!success) return;
-        commit(index, activeTool === 'highlighter' ? 'highlighter' : 'pen', style, thinPoints(points));
-      });
+  const promote = useCallback((image: PageImage) => {
+    setShown(image);
+    setIncoming((current) => (current?.uri === image.uri ? null : current));
   }, []);
 
-  const tapGesture = useMemo(
-    () =>
-      Gesture.Tap()
-        .runOnJS(true)
-        .onEnd(() => latest.current.onSelect(null)),
-    [],
+  const discard = useCallback((image: PageImage) => {
+    setIncoming((current) => (current?.uri === image.uri ? null : current));
+  }, []);
+
+  const layers = useMemo(() => {
+    const result: PageImage[] = [];
+    if (shown) result.push(shown);
+    if (incoming && incoming.uri !== shown?.uri) result.push(incoming);
+    return result;
+  }, [shown, incoming]);
+
+  return { shown, layers, promote, discard };
+}
+
+const InkPath = React.memo(function InkPath({ stroke }: { stroke: InkAnnotation }) {
+  const d = useMemo(() => strokeToSvgPath(stroke.points), [stroke.points]);
+  return (
+    <Path
+      d={d}
+      stroke={stroke.color}
+      strokeWidth={stroke.width}
+      strokeOpacity={stroke.opacity}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill="none"
+    />
   );
+});
 
-  const project = (p: Point): Point => ({ x: p.x * scale, y: p.y * scale });
+type InkLayerProps = {
+  strokes: readonly InkAnnotation[];
+  page: PageInfo;
+  /** Page width on the canvas. */
+  width: number;
+  detail: number;
+};
 
-  const inkAnnotations = annotations.filter((a) => a.type === 'ink');
-  const signatureAnnotations = annotations.filter((a) => a.type === 'signature');
+/**
+ * The strokes of one page, drawn in page points. Only the box the ink covers
+ * is rasterised, at up to `detail` times its size, so ink stays as sharp as
+ * the page under it when zoomed in.
+ */
+const InkLayer = React.memo(function InkLayer({ strokes, page, width, detail }: InkLayerProps) {
+  const bounds = useMemo(() => inkBounds(strokes, page.width, page.height), [strokes, page.width, page.height]);
+  if (!bounds || !(page.width > 0)) return null;
+
+  const scale = width / page.width;
+  const boxWidth = bounds.width * scale;
+  const boxHeight = bounds.height * scale;
+  const factor = overlayFactor(detail, boxWidth, boxHeight, PixelRatio.get(), INK_MAX_PIXELS);
+  const box = oversized(boxWidth, boxHeight, factor);
 
   return (
-    <View style={[styles.page, { width: displayWidth, height: displayHeight }]}>
-      {imageUri ? (
-        <Image
-          source={{ uri: imageUri }}
-          style={StyleSheet.absoluteFill}
-          contentFit="fill"
-          cachePolicy="none"
-          transition={0}
-        />
-      ) : (
+    <Svg
+      pointerEvents="none"
+      width={box.width}
+      height={box.height}
+      viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}
+      style={[styles.overlay, { left: bounds.x * scale, top: bounds.y * scale }, box]}
+    >
+      {strokes.map((stroke) => (
+        <InkPath key={stroke.id} stroke={stroke} />
+      ))}
+    </Svg>
+  );
+});
+
+/**
+ * One page on the canvas: its bitmap and the ink drawn on it. It takes no
+ * touches; gestures live on the layers above (see PdfViewer).
+ */
+export const PdfPageView = React.memo(function PdfPageView({
+  pageIndex,
+  page,
+  left,
+  top,
+  width,
+  height,
+  source,
+  baseWidth,
+  targetWidth,
+  priority,
+  ink,
+  inkDetail,
+}: Props) {
+  const { shown, layers, promote, discard } = usePageBitmaps(source, pageIndex, baseWidth, targetWidth, priority);
+
+  return (
+    <View style={[styles.page, { left, top, width, height }]}>
+      {!shown && (
         <View style={styles.loading}>
           <ActivityIndicator />
         </View>
       )}
-
-      <Svg style={StyleSheet.absoluteFill} pointerEvents="none" width={displayWidth} height={displayHeight}>
-        {inkAnnotations.map((annotation) => (
-          <Path
-            key={annotation.id}
-            d={strokeToSvgPath(annotation.points, project)}
-            stroke={annotation.color}
-            strokeWidth={annotation.width * scale}
-            strokeOpacity={annotation.opacity}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-          />
-        ))}
-        {draft && draft.length > 0 && tool !== 'eraser' && (
-          <Path
-            d={strokeToSvgPath(draft, project)}
-            stroke={inkStyle.color}
-            strokeWidth={inkStyle.width * scale}
-            strokeOpacity={inkStyle.opacity}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-          />
-        )}
-      </Svg>
-
-      {tool === 'hand' ? (
-        <GestureDetector gesture={tapGesture}>
-          <View style={StyleSheet.absoluteFill} />
-        </GestureDetector>
-      ) : (
-        <GestureDetector gesture={drawGesture}>
-          <View style={StyleSheet.absoluteFill} />
-        </GestureDetector>
-      )}
-
-      {signatureAnnotations.map((annotation) => {
-        const signature = signatures[annotation.signatureId];
-        if (!signature) return null;
+      {layers.map((layer) => {
+        const pending = layer !== shown;
         return (
-          <SignatureSticker
-            key={annotation.id}
-            annotation={annotation}
-            signature={signature}
-            scale={scale}
-            pageWidth={page.width}
-            pageHeight={page.height}
-            selected={selectedId === annotation.id}
-            onSelect={onSelect}
-            onChange={onSignatureChange}
-            onDelete={onSignatureDelete}
+          <Image
+            key={layer.uri}
+            source={{ uri: layer.uri }}
+            style={styles.bitmap}
+            contentFit="fill"
+            cachePolicy="none"
+            transition={0}
+            // The bitmap is deliberately larger than the view when zoomed in.
+            allowDownscaling={false}
+            onDisplay={pending ? () => promote(layer) : undefined}
+            onError={pending ? () => discard(layer) : undefined}
           />
         );
       })}
+      {ink.length > 0 && <InkLayer strokes={ink} page={page} width={width} detail={inkDetail} />}
     </View>
   );
-}
+});
 
-export const PdfPageView = React.memo(PdfPageViewInner);
+const fill = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } as const;
 
 const styles = StyleSheet.create({
   page: {
+    position: 'absolute',
     backgroundColor: '#fff',
     shadowColor: '#000',
     shadowOpacity: 0.15,
@@ -216,13 +206,13 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
+  bitmap: fill,
   loading: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    ...fill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  overlay: {
+    position: 'absolute',
   },
 });

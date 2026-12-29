@@ -3,21 +3,23 @@ import { ActivityIndicator, Alert, Platform, StyleSheet, Text, View } from 'reac
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
-import type { DocumentMeta, InkTool, Point, Rect, SavedSignature } from '@/types';
+import type { DocumentMeta, InkStyle, InkTool, Point, Rect, SavedSignature, Tool } from '@/types';
 import { PdfRenderSession } from '@/pdf/renderer';
 import { buildExport, saveExportToFolder, saveExportToLibrary, shareExport } from '@/pdf/exportDocument';
 import { documentFile, getDocument, updateDocument } from '@/storage/documents';
+import { clampRect } from '@/geometry/rects';
 import { distanceToPolyline, rectContains } from '@/geometry/strokes';
 import { useAnnotationHistory } from '@/hooks/useAnnotationHistory';
 import { useSignatures } from '@/hooks/useSignatures';
 import { PdfViewer, type PdfViewerHandle } from '@/components/PdfViewer';
-import type { InkStyle, Tool } from '@/components/PdfPageView';
 import { BottomToolbar, TopToolbar } from '@/components/ViewerToolbars';
 import { SignaturePickerSheet } from '@/components/SignaturePickerSheet';
 import { HIGHLIGHTER_OPACITY, colors, highlighterColors, highlighterWidths, penColors, penWidths } from '@/theme';
 
-/** Eraser hit radius in page points. */
-const ERASER_RADIUS = 8;
+/** Width of a newly placed signature: this share of the page, up to a maximum in points, at zoom 1. */
+const NEW_SIGNATURE_PAGE_SHARE = 0.4;
+const NEW_SIGNATURE_MAX_WIDTH = 220;
+const NEW_SIGNATURE_MIN_WIDTH = 24;
 
 export default function ViewerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -127,10 +129,10 @@ function ViewerBody({ meta, setMeta, session, setSession, error, setError, onBac
   annotationsRef.current = history.annotations;
 
   const onErase = useCallback(
-    (pageIndex: number, point: Point) => {
+    (pageIndex: number, point: Point, radius: number) => {
       const hit = annotationsRef.current.find((a) => {
         if (a.page !== pageIndex) return false;
-        if (a.type === 'ink') return distanceToPolyline(point, a.points) <= Math.max(a.width / 2, ERASER_RADIUS);
+        if (a.type === 'ink') return distanceToPolyline(point, a.points) <= a.width / 2 + radius;
         return rectContains(a.rect, point);
       });
       if (hit) {
@@ -162,9 +164,16 @@ function ViewerBody({ meta, setMeta, session, setSession, error, setError, onBac
   const placeSignature = useCallback(
     (signature: SavedSignature) => {
       if (!session) return;
-      const pageIndex = viewerRef.current?.currentPage() ?? currentPage;
+      // Put it in the middle of what is on screen, at the same apparent size
+      // whatever the zoom, so it never lands out of view.
+      const target = viewerRef.current?.placement();
+      const pageIndex = target?.pageIndex ?? currentPage;
       const page = session.pages[pageIndex];
-      const width = Math.min(page.width * 0.4, 220);
+      const center = target?.center ?? { x: page.width / 2, y: page.height / 2 };
+      const width = Math.max(
+        NEW_SIGNATURE_MIN_WIDTH,
+        Math.min(page.width * NEW_SIGNATURE_PAGE_SHARE, NEW_SIGNATURE_MAX_WIDTH) / (target?.zoom ?? 1),
+      );
       const height = width * (signature.height / Math.max(signature.width, 1));
       const annotationId = Crypto.randomUUID();
       history.add({
@@ -172,7 +181,7 @@ function ViewerBody({ meta, setMeta, session, setSession, error, setError, onBac
         type: 'signature',
         page: pageIndex,
         signatureId: signature.id,
-        rect: { x: (page.width - width) / 2, y: (page.height - height) / 2, width, height },
+        rect: clampRect({ x: center.x - width / 2, y: center.y - height / 2, width, height }, page.width, page.height),
       });
       setPickerVisible(false);
       setTool('hand');
@@ -251,7 +260,7 @@ function ViewerBody({ meta, setMeta, session, setSession, error, setError, onBac
       {session ? (
         <PdfViewer
           ref={viewerRef}
-          session={session}
+          source={session}
           annotations={history.annotations}
           signatures={byId}
           tool={tool}

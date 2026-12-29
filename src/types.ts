@@ -45,6 +45,12 @@ export type SignatureAnnotation = {
 
 export type Annotation = InkAnnotation | SignatureAnnotation;
 
+/** What a finger does on the document: move it around, draw, or erase. */
+export type Tool = 'hand' | 'pen' | 'highlighter' | 'eraser';
+
+/** Colour, width (page points) and opacity of the stroke being drawn. */
+export type InkStyle = { color: string; width: number; opacity: number };
+
 export type SignatureStroke = {
   points: Point[];
   width: number;

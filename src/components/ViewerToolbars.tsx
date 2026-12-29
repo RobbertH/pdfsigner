@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, highlighterColors, highlighterWidths, penColors, penWidths } from '@/theme';
-import type { Tool } from './PdfPageView';
+import type { Tool } from '@/types';
 import { ToolButton } from './ToolButton';
 
 type TopProps = {

@@ -2,17 +2,24 @@ import { Directory, File } from 'expo-file-system';
 import { closeDocument, openDocument, renderPage } from '../../modules/pdf-renderer';
 import type { PageInfo } from '@/types';
 import { dirs, filePathFromUri } from '@/storage/paths';
+import {
+  MIN_RENDER_WIDTH,
+  maxRenderWidth,
+  type PageImage,
+  type PageImageRequest,
+  type PageImageSource,
+} from './pageImages';
+import { RenderQueue } from './renderQueue';
 
-/** Max bitmap width we ask the native side for; keeps memory in check on big zooms. */
-export const MAX_RENDER_WIDTH = 4096;
-
-export type PageImage = { uri: string; width: number; height: number };
+export type { PageImage } from './pageImages';
 
 /**
  * A handle to a PDF opened by the native renderer. Rendered pages are cached
  * on disk per (page, pixel width) so scrolling back and forth is instant.
  */
-export class PdfRenderSession {
+export class PdfRenderSession implements PageImageSource {
+  private readonly queue = new RenderQueue<PageImage>();
+
   private constructor(
     readonly documentId: string,
     private readonly nativeId: string,
@@ -31,18 +38,37 @@ export class PdfRenderSession {
     return this.pages.length;
   }
 
-  /** Renders (or returns the cached) bitmap for a page at the given pixel width. */
-  async pageImage(pageIndex: number, pixelWidth: number): Promise<PageImage> {
-    const width = Math.max(64, Math.min(MAX_RENDER_WIDTH, Math.round(pixelWidth)));
-    const file = new File(this.cacheDir, `p${pageIndex}-w${width}.png`);
+  /**
+   * Asks for the bitmap of a page at (about) the given pixel width. The width
+   * is capped so the bitmap stays within the pixel budget for that page.
+   */
+  requestPageImage(pageIndex: number, pixelWidth: number, priority = 0): PageImageRequest {
     const page = this.pages[pageIndex];
-    if (file.exists && (file.size ?? 0) > 0) {
-      return { uri: file.uri, width, height: Math.round((page.height / page.width) * width) };
+    const width = Math.max(MIN_RENDER_WIDTH, Math.min(maxRenderWidth(page), Math.round(pixelWidth)));
+    const key = `p${pageIndex}-w${width}`;
+    const file = new File(this.cacheDir, `${key}.png`);
+    const image = (): PageImage => ({
+      uri: file.uri,
+      width,
+      height: Math.round((page.height / page.width) * width),
+    });
+
+    // Already on disk and nobody is writing it: no need to wait in line.
+    if (!this.queue.has(key) && file.exists && (file.size ?? 0) > 0) {
+      return { promise: Promise.resolve(image()), cancel: () => undefined };
     }
-    return renderPage(this.nativeId, pageIndex, width, filePathFromUri(file.uri));
+    return this.queue.request(
+      key,
+      async () => {
+        if (file.exists && (file.size ?? 0) > 0) return image();
+        return renderPage(this.nativeId, pageIndex, width, filePathFromUri(file.uri));
+      },
+      priority,
+    );
   }
 
   async close(): Promise<void> {
+    this.queue.clear();
     try {
       await closeDocument(this.nativeId);
     } finally {
