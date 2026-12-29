@@ -23,7 +23,9 @@ env:
 jobs:
   ios:
     name: Build ${{ inputs.destination != '' && inputs.destination != 'none' && format('and upload to {0}', inputs.destination) || (startsWith(github.ref, 'refs/tags/') && 'and upload to TestFlight' || '') }}
-    runs-on: macos-15
+    # App Store Connect only accepts builds made with Xcode 26 or later, which
+    # the macOS 15 runners do not have.
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -38,8 +40,16 @@ jobs:
           ruby-version: '3.3'
           bundler-cache: true
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | tail -1)"
+      # The runner's default Xcode is used. Fail early, before a long build,
+      # if that is ever one App Store Connect would reject.
+      - name: Check Xcode version
+        run: |
+          xcodebuild -version
+          major="$(xcodebuild -version | awk 'NR == 1 { split($2, parts, "."); print parts[1] }')"
+          if [ "${major:-0}" -lt 26 ]; then
+            echo "::error::Xcode 26 or later is needed for App Store uploads, found ${major:-none}."
+            exit 1
+          fi
 
       - name: Install dependencies
         run: npm ci
