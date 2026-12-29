@@ -6,8 +6,11 @@
 #
 # All credentials come from environment variables; see docs/RELEASING.md.
 
-XCODE_SCHEME = 'PDFSigner'.freeze
-XCODE_WORKSPACE = 'ios/PDFSigner.xcworkspace'.freeze
+# `expo prebuild` names the Xcode project, workspace, target and scheme after
+# the app's `name` in app.config.ts.
+XCODE_SCHEME = 'Paraf'.freeze
+XCODE_PROJECT = 'ios/Paraf.xcodeproj'.freeze
+XCODE_WORKSPACE = 'ios/Paraf.xcworkspace'.freeze
 OUTPUT_DIR = 'build'.freeze
 
 before_all do
@@ -40,7 +43,7 @@ platform :ios do
     # distribution certificate and profile that match just installed.
     profile_name = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING][bundle_id]
     update_code_signing_settings(
-      path: 'ios/PDFSigner.xcodeproj',
+      path: XCODE_PROJECT,
       use_automatic_signing: false,
       team_id: ENV.fetch('APPLE_TEAM_ID'),
       code_sign_identity: 'Apple Distribution',
