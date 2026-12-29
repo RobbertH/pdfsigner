@@ -222,7 +222,11 @@ function ViewerBody({ meta, setMeta, session, setSession, error, setError, onBac
       { text: 'Save copy in library', onPress: () => void runExport('library') },
       { text: 'Cancel', style: 'cancel' as const },
     ];
-    Alert.alert('Export signed PDF', 'The drawings, highlights and signatures are flattened into a new PDF.', buttons);
+    // Android shows at most three buttons, so "Cancel" is dropped there:
+    // tapping outside the dialog or pressing back cancels instead.
+    Alert.alert('Export signed PDF', 'The drawings, highlights and signatures are flattened into a new PDF.', buttons, {
+      cancelable: true,
+    });
   }, [runExport]);
 
   if (error) {
