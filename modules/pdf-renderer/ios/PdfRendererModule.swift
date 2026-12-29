@@ -58,11 +58,17 @@ public class PdfRendererModule: Module {
         // UIKit has a top-left origin, PDF a bottom-left one.
         cg.translateBy(x: 0, y: outputSize.height)
         cg.scaleBy(x: 1, y: -1)
+        // Page points to bitmap pixels. This is done here because the drawing
+        // transform below only ever shrinks a page to fit a rectangle, it does
+        // not enlarge one: asked to fill the bitmap, it would draw the page at
+        // its point size in the middle of it.
+        cg.scaleBy(x: scale, y: scale)
         cg.interpolationQuality = .high
         cg.setRenderingIntent(.defaultIntent)
+        // Applies the page rotation and moves the crop box to the origin.
         let transform = page.getDrawingTransform(
           .cropBox,
-          rect: CGRect(origin: .zero, size: outputSize),
+          rect: CGRect(origin: .zero, size: pageSize),
           rotate: 0,
           preserveAspectRatio: true
         )
